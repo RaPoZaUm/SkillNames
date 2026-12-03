@@ -491,21 +491,40 @@ local nextSearch, shrineSearch, wasShrine = 0, false, false
 -- NotifyOnNewObject would be nicer, but it never fires for widgets in this game.
 -- The callback only reads a class name and sets flags; all real work stays in the loop.
 local HOOK_ON, hookSeen, searchBurst, menuOpened = false, false, 0, false
+local pendingPage, pageTries = nil, 0
+-- true when one of the screens we already labelled is on screen (a cheap check, no search)
+local function knownScreenShowing()
+    for _, S in pairs(screens) do
+        local ok, vis = pcall(function() return S.w:IsVisible() end)
+        if ok and vis then return true end
+    end
+    return false
+end
 local function onActivated(ctx)
     hookSeen = true
     menuOpened = true          -- the loop then checks whether a shrine menu is open
     local okW, w = pcall(function() return ctx:get() end)
     if not okW or w == nil then return end
     local n = clsname(w)
-    step("menu page opened: " .. n)   -- once per class, to learn the shrine's page names
-    local isShrine = n:find("Chapel", 1, true) ~= nil
-    local isHub = n:find("CharacterDevelopment", 1, true) ~= nil or n:find("Hub_Nexus", 1, true) ~= nil
-    -- the hub's screen is kept and reused, so search only while we have none;
-    -- a shrine brings its own screen, so always look then
-    if isShrine or (isHub and next(screens) == nil) then
-        searchBurst = 3
-        nextSearch = os.clock() + 0.3
+    step("menu page opened: " .. n)   -- once per class
+    -- The Character menu and the shrine's perk screen both open a WBP_Hub_CharacterDevelopment_C
+    -- page, each with its own skill tree screen. Every time one opens, the loop reads the tree
+    -- straight from the page (no object search), so each opening gets its labels.
+    if n == "WBP_Hub_CharacterDevelopment_C" then
+        pendingPage = w
+        pageTries = 4
+        nextSearch = os.clock() + 0.2
     end
+end
+
+-- Reads the skill tree screen held by a Character page (its TreesQueue's active widget).
+local function treeFromPage(page)
+    if not live(page) then return nil end
+    local q = get(page, "TreesQueue")
+    if not live(q) then return nil end
+    local ok, tw = pcall(function() return q:GetActiveWidget() end)
+    if ok and live(tw) and clsname(tw) == "WBP_Hub_CharacterDevelopment_Trees_C" then return tw end
+    return nil
 end
 
 local function workScreen(S, now)
@@ -523,9 +542,16 @@ local function workScreen(S, now)
             local n = 0; for _ in pairs(S.labels) do n = n + 1 end
             refreshAll(S)                -- state, colour and final position, still invisible
             S.settle = 1
+            -- the screen is now found right as it opens, before the game has laid it out, so
+            -- wrapped names report one line at first: keep re-placing for a short while
+            S.placeUntil = now + 2.0
             log(string.format("all labels made on %s (%d), revealing", S.name, n))
             logBuildTimes()
         end
+    end
+    -- follow each label's real height until layout has settled (placeLabel skips unchanged ones)
+    if not S.creating and S.placeUntil and now < S.placeUntil then
+        for _, L in pairs(S.labels) do if live(L.tb) then placeLabel(L) end end
     end
     -- reveal: all names on this screen fade in together over a few ticks
     if not S.creating and S.revealF < 1 then
@@ -553,23 +579,36 @@ local function loopBody()
     --     shrine menu opens, never during play
     --   * without it (fallback): until the first one exists, and right after a shrine opens
     if HOOK_ON then
-        -- shrine: checked only when a menu page opens (a property read once ChapelSystem is
-        -- known), then a search every 1.5 s while that shrine menu stays open, until found
-        if menuOpened or shrineSearch then
-            menuOpened = false
-            local shrine = shrineOpen(now)
-            if shrine and not wasShrine then
-                shrineSearch = true; nextSearch = now + 0.5
-                step("shrine menu open, looking for its skill tree")
+        -- A Character page opened (Character menu or shrine perk screen): read its skill tree
+        -- directly, a few tries 0.2 s apart. Only if that fails and no labelled tree is on
+        -- screen does it fall back to one short search burst.
+        menuOpened = false
+        if pendingPage and now >= nextSearch then
+            local tw = treeFromPage(pendingPage)
+            if tw then
+                local okA, addr = pcall(function() return tw:GetAddress() end)
+                local key = okA and tostring(addr) or nil
+                if key and not screens[key] then
+                    screens[key] = newScreen(tw)
+                    log("skill tree screen read from its page: " .. fname(tw))
+                end
+                pendingPage = nil
+            else
+                pageTries = pageTries - 1
+                nextSearch = now + 0.2
+                if pageTries <= 0 then
+                    pendingPage = nil
+                    if knownScreenShowing() then
+                        step("page had no readable skill tree, but a labelled one is showing")
+                    else
+                        log("page had no readable skill tree, falling back to a search")
+                        searchBurst = 2
+                    end
+                end
             end
-            if not shrine then shrineSearch = false end
-            wasShrine = shrine
         end
-        if shrineSearch then
-            if now >= nextSearch then
-                nextSearch = now + 1.5
-                if findScreens() > 0 then shrineSearch = false end
-            end
+        if pendingPage then
+            -- waiting on the direct read
         elseif searchBurst > 0 then
             if now >= nextSearch then
                 searchBurst = searchBurst - 1

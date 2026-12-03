@@ -60,8 +60,9 @@ The mod changes nothing else and never touches your saves.
 
 - The mod only **adds text** to the skill tree screen. It reads each perk's name and whether you
   own it, and never buys, resets or changes anything.
-- **Performance:** while you play it does practically nothing. It notices the skill tree opening
-  through the game's own menu event instead of searching for it, and while the tree is on screen
+- **Performance:** while you play it does practically nothing. When a skill tree opens (Character
+  tab or shrine), it reads that screen straight from the game's menu event, with no searching and
+  no stutter, and while the tree is on screen
   it checks two numbers (points spent, perks bought) every 1.5 s, only updating the names when
   one changes.
 - Works alongside other UE4SS mods, including Next Step.
@@ -93,6 +94,11 @@ taken in 4K; at 1080p everything is simply smaller, like the game's own text.
 - **UE4SS team:** for the scripting framework.
 
 ## Changelog
+
+**1.0.4:** fixes. Names now show on both the Character tab and the shrine screen whichever you
+open first (before, only the first one opened got names). No more stutter at a shrine: the mod
+no longer searches for the skill tree while the shrine menu is open, it reads it directly when
+the screen opens. Two-line names no longer overlap their icons.
 
 **1.0.3:** performance. No more periodic searching for the skill tree during play (each search
 caused a short stutter every few seconds until the tree was first opened); names now appear in
