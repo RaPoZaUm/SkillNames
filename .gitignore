@@ -1,0 +1,6 @@
+# build output and local copies
+release/
+*.zip
+backup-*/
+# created by the mod in the game folder, never part of the source
+config.ini
